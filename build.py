@@ -1,0 +1,170 @@
+"""Collects headlines from RSS feeds and writes site/index.html."""
+import html, os, re, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+SITE_NAME = "Global Brief"
+BBC = "https://feeds.bbci.co.uk/news/world/{}/rss.xml"
+# Section -> [(source, feed address)]. Add or remove feeds here.
+FEEDS = {
+    "World": [("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+              ("DW", "https://rss.dw.com/rdf/rss-en-world"),
+              ("UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml"),
+              ("France 24", "https://www.france24.com/en/rss")],
+    "Asia": [("BBC", BBC.format("asia"))],
+    "Africa": [("BBC", BBC.format("africa"))],
+    "Europe": [("BBC", BBC.format("europe"))],
+    "Middle East": [("BBC", BBC.format("middle_east"))],
+    "Americas": [("BBC", BBC.format("us_and_canada")), ("BBC", BBC.format("latin_america"))],
+}
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def parse_date(text):
+    try:
+        d = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        try:
+            d = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+def parse_feed(data, source):
+    items = []
+    for node in ET.fromstring(data).iter():
+        if node.tag.split("}")[-1] != "item":
+            continue
+        f = {c.tag.split("}")[-1]: (c.text or "").strip() for c in node}
+        title, link = f.get("title"), f.get("link", "")
+        img = ""
+        for c in node:
+            tag, url = c.tag.split("}")[-1], c.get("url", "")
+            photo = tag == "thumbnail" or (tag in ("content", "enclosure") and ("image" in c.get("type", "") + c.get("medium", "") or url.split("?")[0].endswith((".jpg", ".png"))))
+            if photo and url.startswith("https://"):
+                img = url
+        text = " ".join(html.unescape(re.sub("<[^>]+>", " ", f.get("description", ""))).split())
+        if len(text) > 110:
+            text = text[:110].rsplit(" ", 1)[0] + "..."
+        if title and link.startswith(("https://", "http://")):
+            items.append((parse_date(f.get("pubDate") or f.get("date")), title, link, source, img, text))
+    return items
+
+def fetch(source, url):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "WorldDesk/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return parse_feed(r.read(), source)
+    except Exception as e:
+        print(f"Skipped {source} ({url}): {e}")
+        return []
+
+# Rough continent outlines as longitude,latitude pairs
+LAND = """-168,66 -130,70 -90,72 -60,60 -53,47 -75,35 -81,25 -97,27 -87,16 -78,8 -105,22 -124,40 -135,58
+-78,8 -60,10 -35,-6 -40,-22 -58,-38 -68,-55 -75,-48 -70,-18 -81,-5
+-52,60 -22,70 -30,83 -60,80
+-17,15 -10,35 10,37 32,31 43,12 51,11 40,-5 35,-25 20,-35 12,-17 9,4 -8,4
+-10,36 -10,44 -2,48 -5,58 10,58 20,70 60,69 100,77 180,68 160,60 140,50 122,38 121,28 108,18 103,2 97,17 88,22 80,8 72,20 57,25 43,13 35,30 28,37 12,45 0,39
+114,-22 130,-12 142,-11 153,-28 146,-39 131,-32 115,-35"""
+
+def inside(x, y, shape):
+    hit = False
+    for (x1, y1), (x2, y2) in zip(shape, shape[1:] + shape[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            hit = not hit
+    return hit
+
+def world_map():
+    shapes = [[tuple(map(float, p.split(","))) for p in line.split()] for line in LAND.splitlines()]
+    dots = "".join(f"<circle cx='{x + 180}' cy='{85 - y}' r='1.1'/>"
+                   for x in range(-180, 181, 3) for y in range(-57, 85, 3)
+                   if any(inside(x, y, sh) for sh in shapes))
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 142' fill='white' fill-opacity='.28'>{dots}</svg>"
+    return "data:image/svg+xml," + urllib.parse.quote(svg)
+
+CSS = """
+:root{--bg:#fff;--soft:#f4f4f5;--ink:#161616;--mute:#666;--red:#c81e2b;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--soft:#1e1e1e;--ink:#eee;--mute:#aaa;--red:#ff6b74}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:72rem;padding:0 1rem 3rem;background:var(--bg);color:var(--ink);font:.95rem/1.45 system-ui,sans-serif}
+a{color:inherit;text-decoration:none} a:hover b{text-decoration:underline}
+nav{display:flex;gap:1.4rem;align-items:center;overflow-x:auto;white-space:nowrap;padding:1rem 0}
+nav strong{font:700 1.5rem Georgia,serif;color:var(--red)}
+h2{display:flex;justify-content:space-between;font:700 1.5rem Georgia,serif;margin:2.5rem 0 1rem}
+.grid{display:grid;gap:1.2rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))}
+.pic{display:block;position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:linear-gradient(140deg,#0c4a5a,#a53860)}
+.pic img{position:absolute;width:100%;height:100%;object-fit:cover}
+b{display:block;font:700 1.1rem/1.3 Georgia,serif;margin:.5rem 0 .3rem}
+p{margin:0 0 .3rem;color:var(--mute)} small{color:var(--mute)}
+.lead{display:grid;gap:1.5rem;align-items:center;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))}
+.lead b{font-size:2rem}
+.feature{display:grid;gap:1.2rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.over{display:flex;flex-direction:column;justify-content:flex-end;position:relative;min-height:22rem;padding:1.2rem;border-radius:10px;overflow:hidden;color:#fff;background:linear-gradient(140deg,#3b1f4f,#0c4a5a)}
+.over img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.over span{position:absolute;inset:30% 0 0;background:linear-gradient(transparent,#000d)}
+.over b,.over small{position:relative;color:#fff}
+.over b{font-size:1.5rem}
+"""
+
+def picture(url):
+    if not url:
+        return ""
+    return f'<img src="{html.escape(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+
+def meta(item):
+    d = item[0]
+    return html.escape(item[3]) + (", " + d.astimezone(IST).strftime("%d %b %H:%M") if d else "")
+
+def card(item):
+    d, title, link, src, img, text = item
+    e = html.escape
+    return f'<a href="{e(link)}"><span class="pic">{picture(img)}</span><b>{e(title)}</b><p>{e(text)}</p><small>{meta(item)}</small></a>'
+
+def over(item):
+    return f'<a class="over" href="{html.escape(item[2])}">{picture(item[4])}<span></span><b>{html.escape(item[1])}</b><small>{meta(item)}</small></a>'
+
+def render(sections):
+    e = html.escape
+    every = [i for items in sections.values() for i in items]
+    every.sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    # photo stories first for the top of the page
+    every.sort(key=lambda x: not x[4])
+    lead, latest, must, spot = every[0], every[1:5], every[5:8], every[8:9]
+    used = {i[2] for i in every[:9]}
+    nav = "".join(f'<a href="#s{i}">{e(n)}</a>' for i, n in enumerate(sections))
+    body = f'<a class="lead" href="{e(lead[2])}"><span class="pic">{picture(lead[4])}</span><span><small>{meta(lead)}</small><b>{e(lead[1])}</b><p>{e(lead[5])}</p></span></a>'
+    if latest:
+        body += '<h2>Latest News</h2><div class="grid">' + "".join(map(card, latest)) + '</div>'
+    if must:
+        body += '<h2>Must Read</h2><div class="feature">' + "".join(map(over, must)) + '</div>'
+    if spot:
+        body += '<h2>Spotlight</h2>' + over(spot[0])
+    for i, (name, items) in enumerate(sections.items()):
+        rest = [x for x in items if x[2] not in used][:4]
+        if rest:
+            body += f'<h2 id="s{i}">{e(name)}</h2><div class="grid">' + "".join(map(card, rest)) + '</div>'
+    now = datetime.now(IST).strftime("%d %B %Y, %H:%M IST")
+    welcome = f'<header style="background:#0c4a5a url(&quot;{e(world_map())}&quot;) center/contain no-repeat;color:#fff;text-align:center;padding:2.5rem 1rem;border-radius:12px;margin-bottom:2rem"><div style="font:700 1.8rem Georgia,serif">The world in brief</div>Updated {now}</header>'
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav>{welcome}<main>{body}</main></body></html>'''
+
+def main():
+    sections, seen = {}, set()
+    for name, feeds in FEEDS.items():
+        found = [item for s, u in feeds for item in fetch(s, u)]
+        found.sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        keep = []
+        for item in found:
+            key = item[1].lower()
+            if key not in seen and len(keep) < 12:
+                seen.add(key)
+                keep.append(item)
+        if keep:
+            sections[name] = keep
+    if not sections:
+        raise SystemExit("No headlines collected; keeping the old page.")
+    os.makedirs("site", exist_ok=True)
+    with open("site/index.html", "w", encoding="utf-8") as f:
+        f.write(render(sections))
+
+if __name__ == "__main__":
+    main()
