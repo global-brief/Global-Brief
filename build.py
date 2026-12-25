@@ -7,16 +7,25 @@ from email.utils import parsedate_to_datetime
 SITE_NAME = "Global Brief"
 BBC = "https://feeds.bbci.co.uk/news/world/{}/rss.xml"
 # Section -> [(source, feed address)]. Add or remove feeds here.
+GUARDIAN = "https://www.theguardian.com/{}/rss"
 FEEDS = {
     "World": [("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
               ("DW", "https://rss.dw.com/rdf/rss-en-world"),
               ("UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml"),
-              ("France 24", "https://www.france24.com/en/rss")],
-    "Asia": [("BBC", BBC.format("asia"))],
-    "Africa": [("BBC", BBC.format("africa"))],
-    "Europe": [("BBC", BBC.format("europe"))],
-    "Middle East": [("BBC", BBC.format("middle_east"))],
-    "Americas": [("BBC", BBC.format("us_and_canada")), ("BBC", BBC.format("latin_america"))],
+              ("France 24", "https://www.france24.com/en/rss"),
+              ("The Guardian", GUARDIAN.format("world")),
+              ("NPR", "https://feeds.npr.org/1004/rss.xml"),
+              ("Sky News", "https://feeds.skynews.com/feeds/rss/world.xml")],
+    "India": [("The Hindu", "https://www.thehindu.com/news/national/feeder/default.rss"),
+              ("NDTV", "https://feeds.feedburner.com/ndtvnews-india-news")],
+    "Asia": [("BBC", BBC.format("asia")), ("The Guardian", GUARDIAN.format("world/asia")),
+             ("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511")],
+    "Africa": [("BBC", BBC.format("africa")), ("The Guardian", GUARDIAN.format("world/africa")),
+               ("Africanews", "https://www.africanews.com/feed/rss")],
+    "Europe": [("BBC", BBC.format("europe")), ("The Guardian", GUARDIAN.format("world/europe-news"))],
+    "Middle East": [("BBC", BBC.format("middle_east")), ("The Guardian", GUARDIAN.format("world/middleeast"))],
+    "Americas": [("BBC", BBC.format("us_and_canada")), ("BBC", BBC.format("latin_america")),
+                 ("The Guardian", GUARDIAN.format("world/americas"))],
 }
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -40,7 +49,7 @@ def parse_feed(data, source):
         img = ""
         for c in node:
             tag, url = c.tag.split("}")[-1], c.get("url", "")
-            photo = tag == "thumbnail" or (tag in ("content", "enclosure") and ("image" in c.get("type", "") + c.get("medium", "") or url.split("?")[0].endswith((".jpg", ".png"))))
+            photo = tag == "thumbnail" or (tag in ("content", "enclosure") and ("image" in c.get("type", "") + c.get("medium", "") or url.split("?")[0].endswith((".jpg", ".png")) or "guim.co.uk" in url))
             if photo and url.startswith("https://"):
                 img = url
         text = " ".join(html.unescape(re.sub("<[^>]+>", " ", f.get("description", ""))).split())
@@ -87,6 +96,8 @@ CSS = """
 @media(prefers-color-scheme:dark){:root{--bg:#121212;--soft:#1e1e1e;--ink:#eee;--mute:#aaa;--red:#ff6b74}}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:72rem;padding:0 1rem 3rem;background:var(--bg);color:var(--ink);font:.95rem/1.45 system-ui,sans-serif}
+[hidden]{display:none!important} .chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1.2rem}
+.chips a{padding:.35rem .9rem;border-radius:99px;background:var(--soft)} .chips a.on{background:var(--red);color:var(--bg)}
 a{color:inherit;text-decoration:none} a:hover b{text-decoration:underline}
 nav{display:flex;gap:1.4rem;align-items:center;overflow-x:auto;white-space:nowrap;padding:1rem 0}
 nav strong{font:700 1.5rem Georgia,serif;color:var(--red)}
@@ -123,15 +134,77 @@ def card(item):
 def over(item):
     return f'<a class="over" href="{html.escape(item[2])}">{picture(item[4])}<span></span><b>{html.escape(item[1])}</b><small>{meta(item)}</small></a>'
 
-def render(sections):
+TOPICS = {
+    "Sports": "sports?|football|cricket|tennis|olympics?|league|cup|match|coach|goals?|wickets?",
+    "Geopolitics": "war|ceasefire|truce|sanctions?|military|troops|nato|diplomat\\w*|missiles?|border|summit|treaty",
+    "Politics": "elections?|parliament|government|minister|president|votes?|party|court|law|policy",
+    "Business": "business|economy|markets?|trade|tariffs?|banks?|shares|inflation|compan(?:y|ies)|oil prices",
+    "Technology": "technology|tech|ai|software|apps?|cyber\\w*|chips?|smartphones?|internet|meta|google|apple",
+    "Engineering": "engineering|engineers?|infrastructure|bridges?|tunnels?|railways?|reactors?|construction|5g|satellites?",
+    "Science": "science|scientists?|research\\w*|nasa|space|physics|discovery|fossils?",
+    "Health": "health|hospitals?|disease|virus|vaccines?|cancer|medical|doctors?|outbreak",
+    "Earth": "climate|environment|floods?|storms?|earthquakes?|wildfires?|wildlife|pollution|weather|volcano",
+    "Travel": "travel\\w*|tourism|tourists?|flights?|airlines?|airports?|holidays?",
+    "Lifestyle": "lifestyle|lifeandstyle|food|fashion|recipes?|family|wellbeing",
+    "Entertainment": "films?|movies?|music|actors?|singers?|television|festival|art",
+}
+BG = "https://feeds.bbci.co.uk/news/{}/rss.xml"
+# Feeds that already belong to one topic
+TOPIC_FEEDS = [("Science", "BBC", BG.format("science_and_environment")),
+    ("Technology", "BBC", BG.format("technology")), ("Business", "BBC", BG.format("business")),
+    ("Health", "BBC", BG.format("health")), ("Politics", "The Guardian", GUARDIAN.format("politics")),
+    ("Sports", "The Guardian", GUARDIAN.format("sport")), ("Lifestyle", "The Guardian", GUARDIAN.format("lifeandstyle")),
+    ("Earth", "The Guardian", GUARDIAN.format("environment")), ("Travel", "The Guardian", GUARDIAN.format("travel"))]
+HINTS = {}
+
+def topics_of(item):
+    if item[2] in HINTS:
+        return [HINTS[item[2]]]
+    text = f"{item[1]} {item[5]} {item[2].split('?')[0]}".lower().replace("-", " ").replace("/", " ")
+    return [t for t, words in TOPICS.items() if re.search(rf"\b(?:{words})\b", text)]
+
+def slug(name):
+    return name.lower().replace(" ", "")
+
+def explore(pool):
+    out = ""
+    for region, items in pool.items():
+        r = slug(region)
+        chips = f'<a href="#{r}">All</a>' + "".join(f'<a href="#{r}-{slug(t)}">{t}</a>' for t in TOPICS)
+        cards = "".join(f'<div data-t="{" ".join(slug(t) for t in topics_of(i))}">{card(i)}</div>' for i in items)
+        out += f'<section id="v-{r}" hidden><h2>{region}</h2><div class="chips">{chips}</div><div class="grid">{cards}</div><p class="none" hidden>No stories in this topic right now.</p></section>'
+    return out
+
+SCRIPT = """<script>
+function show(){
+  var h=location.hash.slice(1).split('-'),r=h[0],t=h[1],v=document.getElementById('v-'+r);
+  document.getElementById('home').hidden=!!v;
+  document.querySelectorAll('section[id^="v-"]').forEach(function(s){s.hidden=s!==v});
+  if(!v)return;
+  var n=0;
+  v.querySelectorAll('[data-t]').forEach(function(c){c.hidden=!!t&&c.dataset.t.split(' ').indexOf(t)<0;if(!c.hidden)n++});
+  v.querySelector('.none').hidden=n>0;
+  v.querySelectorAll('.chips a').forEach(function(a){a.classList.toggle('on',a.hash===location.hash)});
+  scrollTo(0,0);
+}
+addEventListener('hashchange',show);show();
+</script>"""
+
+def render(sections, pool):
     e = html.escape
     every = [i for items in sections.values() for i in items]
     every.sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     # photo stories first for the top of the page
     every.sort(key=lambda x: not x[4])
+    top = []
+    for item in every:
+        if len(top) < 9 and sum(t[3] == item[3] for t in top) < 2:
+            top.append(item)
+    every = top + [i for i in every if i not in top]
     lead, latest, must, spot = every[0], every[1:5], every[5:8], every[8:9]
     used = {i[2] for i in every[:9]}
-    nav = "".join(f'<a href="#s{i}">{e(n)}</a>' for i, n in enumerate(sections))
+    nav = "".join(f'<a href="#{slug(n)}">{e(n)}</a>' for n in pool)
+    nav = '<a href="#home">Home</a>' + nav
     body = f'<a class="lead" href="{e(lead[2])}"><span class="pic">{picture(lead[4])}</span><span><small>{meta(lead)}</small><b>{e(lead[1])}</b><p>{e(lead[5])}</p></span></a>'
     if latest:
         body += '<h2>Latest News</h2><div class="grid">' + "".join(map(card, latest)) + '</div>'
@@ -145,26 +218,37 @@ def render(sections):
             body += f'<h2 id="s{i}">{e(name)}</h2><div class="grid">' + "".join(map(card, rest)) + '</div>'
     now = datetime.now(IST).strftime("%d %B %Y, %H:%M IST")
     welcome = f'<header style="background:#0c4a5a url(&quot;{e(world_map())}&quot;) center/contain no-repeat;color:#fff;text-align:center;padding:2.5rem 1rem;border-radius:12px;margin-bottom:2rem"><div style="font:700 1.8rem Georgia,serif">The world in brief</div>Updated {now}</header>'
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav>{welcome}<main>{body}</main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav>{welcome}<main><div id="home">{body}</div>{explore(pool)}</main>{SCRIPT}</body></html>'''
 
 def main():
-    sections, seen = {}, set()
+    sections, seen, pool = {}, set(), {}
     for name, feeds in FEEDS.items():
         found = [item for s, u in feeds for item in fetch(s, u)]
+        pool[name] = list({i[2]: i for i in found}.values())
+        pool[name].sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        pool[name] = pool[name][:80]
         found.sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
         keep = []
         for item in found:
             key = item[1].lower()
-            if key not in seen and len(keep) < 12:
+            if key not in seen and len(keep) < 12 and sum(k[3] == item[3] for k in keep) < 4:
                 seen.add(key)
                 keep.append(item)
         if keep:
             sections[name] = keep
     if not sections:
         raise SystemExit("No headlines collected; keeping the old page.")
+    extra = []
+    for topic, source, url in TOPIC_FEEDS:
+        for item in fetch(source, url)[:8]:
+            HINTS[item[2]] = topic
+            extra.append(item)
+    everything = {i[2]: i for i in [x for v in pool.values() for x in v] + extra}
+    pool["World"] = sorted(everything.values(), key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)[:200]
     os.makedirs("site", exist_ok=True)
     with open("site/index.html", "w", encoding="utf-8") as f:
-        f.write(render(sections))
+        f.write(render(sections, pool))
 
 if __name__ == "__main__":
     main()
+
