@@ -170,9 +170,8 @@ def explore(pool):
     out = ""
     for region, items in pool.items():
         r = slug(region)
-        chips = f'<a href="#{r}">All</a>' + "".join(f'<a href="#{r}-{slug(t)}">{t}</a>' for t in TOPICS)
         cards = "".join(f'<div data-t="{" ".join(slug(t) for t in topics_of(i))}">{card(i)}</div>' for i in items)
-        out += f'<section id="v-{r}" hidden><h2>{region}</h2><div class="chips">{chips}</div><div class="grid">{cards}</div><p class="none" hidden>No stories in this topic right now.</p></section>'
+        out += f'<section id="v-{r}" hidden><h2>{region}</h2><div class="grid">{cards}</div><p class="none" hidden>No stories in this topic right now.</p></section>'
     return out
 
 SCRIPT = """<script>
@@ -180,14 +179,24 @@ function show(){
   var h=location.hash.slice(1).split('-'),r=h[0],t=h[1],v=document.getElementById('v-'+r);
   document.getElementById('home').hidden=!!v;
   document.querySelectorAll('section[id^="v-"]').forEach(function(s){s.hidden=s!==v});
+  document.querySelectorAll('.chips a').forEach(function(a){
+    var k=a.dataset.s;
+    a.href='#'+(v?r:'world')+(k?'-'+k:'');
+    a.classList.toggle('on',!!v&&k===(t||''));
+  });
   if(!v)return;
   var n=0;
   v.querySelectorAll('[data-t]').forEach(function(c){c.hidden=!!t&&c.dataset.t.split(' ').indexOf(t)<0;if(!c.hidden)n++});
   v.querySelector('.none').hidden=n>0;
-  v.querySelectorAll('.chips a').forEach(function(a){a.classList.toggle('on',a.hash===location.hash)});
   scrollTo(0,0);
 }
 addEventListener('hashchange',show);show();
+function tick(){
+  document.getElementById('clock').textContent=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'full',timeStyle:'medium'})+' IST';
+}
+tick();setInterval(tick,1000);
+// reload every 15 minutes to pick up newly published news
+setTimeout(function(){location.reload()},900000);
 </script>"""
 
 def render(sections, pool):
@@ -216,9 +225,10 @@ def render(sections, pool):
         rest = [x for x in items if x[2] not in used][:4]
         if rest:
             body += f'<h2 id="s{i}">{e(name)}</h2><div class="grid">' + "".join(map(card, rest)) + '</div>'
+    chips = '<a href="#world" data-s="">All</a>' + "".join(f'<a href="#world-{slug(t)}" data-s="{slug(t)}">{t}</a>' for t in TOPICS)
     now = datetime.now(IST).strftime("%d %B %Y, %H:%M IST")
-    welcome = f'<header style="background:#0c4a5a url(&quot;{e(world_map())}&quot;) center/contain no-repeat;color:#fff;text-align:center;padding:2.5rem 1rem;border-radius:12px;margin-bottom:2rem"><div style="font:700 1.8rem Georgia,serif">The world in brief</div>Updated {now}</header>'
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav>{welcome}<main><div id="home">{body}</div>{explore(pool)}</main>{SCRIPT}</body></html>'''
+    welcome = f'<header style="background:#0c4a5a url(&quot;{e(world_map())}&quot;) center/contain no-repeat;color:#fff;text-align:center;padding:2.5rem 1rem;border-radius:12px;margin-bottom:2rem"><div style="font:700 1.8rem Georgia,serif">The world in brief</div><div id="clock" style="font-size:1.2rem"></div><small style="color:#fff">News last updated {now}</small></header>'
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav><div class="chips">{chips}</div>{welcome}<main><div id="home">{body}</div>{explore(pool)}</main>{SCRIPT}</body></html>'''
 
 def main():
     sections, seen, pool = {}, set(), {}
@@ -251,4 +261,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
