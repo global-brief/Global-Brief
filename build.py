@@ -191,6 +191,24 @@ function show(){
   scrollTo(0,0);
 }
 addEventListener('hashchange',show);show();
+var SITE='global-brief.github.io',PATH='/Global-Brief/';
+var COUNTRIES={'India':'en hi bn ur ta te mr gu kn ml pa or','Bangladesh':'bn en','Pakistan':'ur en','Nepal':'ne en',
+'China':'zh-CN en','Japan':'ja en','France':'fr en','Germany':'de en','Spain':'es en','Russia':'ru en',
+'Saudi Arabia':'ar en','South Africa':'en af zu xh','Kenya':'sw en','Brazil':'pt en','United States':'en es'};
+var NAMES={en:'English',hi:'हिन्दी',bn:'বাংলা',ur:'اردو',ta:'தமிழ்',te:'తెలుగు',mr:'मराठी',gu:'ગુજરાતી',kn:'ಕನ್ನಡ',ml:'മലയാളം',pa:'ਪੰਜਾਬੀ',or:'ଓଡ଼ିଆ',ne:'नेपाली','zh-CN':'中文',ja:'日本語',fr:'Français',de:'Deutsch',es:'Español',ru:'Русский',ar:'العربية',af:'Afrikaans',zu:'isiZulu',xh:'isiXhosa',sw:'Kiswahili',pt:'Português'};
+var country=document.getElementById('country'),lang=document.getElementById('lang');
+Object.keys(COUNTRIES).forEach(function(c){country.add(new Option(c,c))});
+country.onchange=function(){
+  lang.length=1;
+  (COUNTRIES[country.value]||'').split(' ').filter(Boolean).forEach(function(l){lang.add(new Option(NAMES[l],l))});
+  lang.disabled=lang.length===1;
+};
+lang.onchange=function(){
+  var l=lang.value;
+  if(!l)return;
+  location.href=l==='en'?'https://'+SITE+PATH+location.hash:
+    'https://'+SITE.replace(/-/g,'--').replace(/[.]/g,'-')+'.translate.goog'+PATH+'?_x_tr_sl=en&_x_tr_tl='+l+'&_x_tr_hl='+l+location.hash;
+};
 function tick(){
   document.getElementById('clock').textContent=new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'full',timeStyle:'medium'})+' IST';
 }
@@ -228,7 +246,7 @@ def render(sections, pool):
     chips = '<a href="#world" data-s="">All</a>' + "".join(f'<a href="#world-{slug(t)}" data-s="{slug(t)}">{t}</a>' for t in TOPICS)
     now = datetime.now(IST).strftime("%d %B %Y, %H:%M IST")
     welcome = f'<header style="background:#0c4a5a url(&quot;{e(world_map())}&quot;) center/contain no-repeat;color:#fff;text-align:center;padding:2.5rem 1rem;border-radius:12px;margin-bottom:2rem"><div style="font:700 1.8rem Georgia,serif">The world in brief</div><div id="clock" style="font-size:1.2rem"></div><small style="color:#fff">News last updated {now}</small></header>'
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><nav><strong>{SITE_NAME}</strong>{nav}</nav><div class="chips">{chips}</div>{welcome}<main><div id="home">{body}</div>{explore(pool)}</main>{SCRIPT}</body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{SITE_NAME}</title><style>{CSS}</style></head><body><div class="notranslate" style="display:flex;gap:.6rem;justify-content:flex-end;padding-top:.8rem"><select id="country" aria-label="Country"><option value="">Country</option></select><select id="lang" aria-label="Language" disabled><option value="">Language</option></select></div><nav><strong>{SITE_NAME}</strong>{nav}</nav><div class="chips">{chips}</div>{welcome}<main><div id="home">{body}</div>{explore(pool)}</main>{SCRIPT}</body></html>'''
 
 def main():
     sections, seen, pool = {}, set(), {}
